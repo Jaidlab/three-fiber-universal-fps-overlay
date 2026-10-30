@@ -1,6 +1,6 @@
 {
   "name": "three-fiber-universal-fps-overlay",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "private": true,
   "funding": "https://github.com/sponsors/Jaid",
@@ -20,6 +20,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@types/chrome": "^0.3.7",
     "bun-types": "^1.3.14",
     "eslint": "^10.8.1",
     "eslint-config-jaid": "^26.0.0",

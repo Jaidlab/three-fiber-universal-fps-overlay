@@ -1,8 +1,15 @@
+import type {FrameStats} from './rollingFrameCounter.ts'
+import type {Settings} from './settings.ts'
+
+import {getMetric} from './metrics/index.ts'
+import {helloEvent, settingsEvent, statsEvent} from './protocol.ts'
 import RollingFrameCounter from './rollingFrameCounter.ts'
+import {defaultSettings, normalizeSettings} from './settings.ts'
 
 const PATCHED = Symbol.for('three-fiber-universal-fps-overlay.patched.v1')
 const WEBGPU_PATCHED = Symbol.for('three-fiber-universal-fps-overlay.webgpu-patched.v1')
 const WINDOW_MS = 1000
+const REPORT_INTERVAL_MS = 250
 const nativeRequestAnimationFrame = globalThis.requestAnimationFrame.bind(globalThis)
 const nativePerformanceNow = globalThis.performance.now.bind(globalThis.performance)
 const nativeReflectApply = Reflect.apply
@@ -13,7 +20,7 @@ interface OverlayState {
   counter: RollingFrameCounter
   host: HTMLDivElement
   label: HTMLDivElement
-  lastDisplayedFps: number
+  lastDisplayedLabel: string
 }
 
 type Callable = (this: unknown, ...args: Array<unknown>) => unknown
@@ -23,6 +30,9 @@ const lastMarkedAnimationFrame = new WeakMap<HTMLCanvasElement, number>
 const webgpuCanvasByContext = new WeakMap<object, HTMLCanvasElement>
 let animationFrameSerial = 0
 let tickerStarted = false
+let settings: Settings = defaultSettings
+let lastReportAt = Number.NEGATIVE_INFINITY
+let lastReportWasEmpty = false
 function importantStyle(element: HTMLElement, property: string, value: string) {
   element.style.setProperty(property, value, 'important')
 }
@@ -44,7 +54,6 @@ function makeOverlay() {
   importantStyle(host, 'will-change', 'transform')
   const shadow = host.attachShadow({mode: 'closed'})
   const label = document.createElement('div')
-  label.textContent = '0 FPS'
   label.style.cssText = [
     'all: initial !important',
     'display: block !important',
@@ -78,7 +87,7 @@ function stateFor(canvas: HTMLCanvasElement) {
     counter: new RollingFrameCounter(WINDOW_MS),
     host,
     label,
-    lastDisplayedFps: -1,
+    lastDisplayedLabel: '',
   }
   states.set(canvas, state)
   return state
@@ -92,18 +101,19 @@ function ensureHostAttached(state: OverlayState) {
     root.append(state.host)
   }
 }
-function updateOverlay(state: OverlayState, timestamp: number) {
+function updateOverlay(state: OverlayState, stats: FrameStats) {
   const {canvas, host, label} = state
-  if (!canvas.isConnected) {
-    host.remove()
-    states.delete(canvas)
+  if (settings.display !== 'overlay') {
+    if (host.isConnected) {
+      host.remove()
+    }
     return
   }
   ensureHostAttached(state)
-  const fps = state.counter.count(timestamp)
-  if (fps !== state.lastDisplayedFps) {
-    label.textContent = `${fps} FPS`
-    state.lastDisplayedFps = fps
+  const text = getMetric(settings.metric).formatLabel(stats)
+  if (text !== state.lastDisplayedLabel) {
+    label.textContent = text
+    state.lastDisplayedLabel = text
   }
   const rect = canvas.getBoundingClientRect()
   const visible = rect.width > 0
@@ -119,12 +129,60 @@ function updateOverlay(state: OverlayState, timestamp: number) {
   importantStyle(host, 'display', 'block')
   importantStyle(host, 'transform', `translate3d(${Math.round(rect.left)}px, ${Math.round(rect.top)}px, 0)`)
 }
+function report(stats: FrameStats | null) {
+  globalThis.dispatchEvent(new CustomEvent(statsEvent, {detail: JSON.stringify(stats)}))
+}
+function reportBest(timestamp: number, best: FrameStats | null) {
+  if (settings.display === 'overlay' || timestamp - lastReportAt < REPORT_INTERVAL_MS) {
+    return
+  }
+  if (!best && lastReportWasEmpty) {
+    return
+  }
+  lastReportAt = timestamp
+  lastReportWasEmpty = !best
+  report(best)
+}
 function tick(timestamp: number) {
   animationFrameSerial += 1
+  let best: FrameStats | null = null
   for (const state of states.values()) {
-    updateOverlay(state, timestamp)
+    if (!state.canvas.isConnected) {
+      state.host.remove()
+      states.delete(state.canvas)
+      continue
+    }
+    const stats = state.counter.stats(timestamp)
+    if (!best || stats.fps > best.fps) {
+      best = stats
+    }
+    updateOverlay(state, stats)
   }
+  reportBest(timestamp, best)
   nativeRequestAnimationFrame(tick)
+}
+function applySettings(next: Settings) {
+  const displayChanged = next.display !== settings.display
+  settings = next
+  for (const state of states.values()) {
+    state.lastDisplayedLabel = ''
+  }
+  if (displayChanged) {
+    lastReportAt = Number.NEGATIVE_INFINITY
+    lastReportWasEmpty = false
+  }
+}
+function listenForSettings() {
+  globalThis.addEventListener(settingsEvent, event => {
+    const detail: unknown = (event as CustomEvent).detail
+    if (typeof detail !== 'string') {
+      return
+    }
+    try {
+      applySettings(normalizeSettings(JSON.parse(detail)))
+    } catch {}
+  })
+  globalThis.dispatchEvent(new CustomEvent(helloEvent))
 }
 function ensureTicker() {
   if (tickerStarted) {
@@ -314,6 +372,7 @@ const webgl2Methods = [
   'clearBufferfi',
   'blitFramebuffer',
 ]
+listenForSettings()
 wrapCanvasGetContext()
 if (typeof WebGLRenderingContext !== 'undefined') {
   for (const name of webgl1Methods) {

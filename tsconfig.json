@@ -2,6 +2,7 @@
   "extends": "./node_modules/tsconfig-jaid-bun/base.json",
   "compilerOptions": {
     "lib": ["ESNext", "DOM"],
+    "types": ["bun-types", "chrome"],
     "noEmit": true
   },
   "include": ["src", "script", "test", "eslint.config.ts"]

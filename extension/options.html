@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>FPS Overlay options</title>
+  <style>
+    :root {
+      color-scheme: dark light;
+      font: 14px/1.5 system-ui, sans-serif;
+    }
+    body {
+      margin: 0;
+      padding: 16px 20px;
+      min-width: 360px;
+    }
+    label {
+      display: grid;
+      gap: 4px;
+      margin-block-end: 14px;
+      font-weight: 600;
+    }
+    select {
+      font: inherit;
+      font-weight: 400;
+      padding: 4px 6px;
+    }
+    p {
+      margin: 0;
+      opacity: 0.7;
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <label>
+    Display
+    <select id="display"></select>
+  </label>
+  <label>
+    Metric
+    <select id="metric"></select>
+  </label>
+  <p>The toolbar shows the busiest canvas of the current tab. Hover the icon to see all metrics.</p>
+  <script src="options.js"></script>
+</body>
+</html>

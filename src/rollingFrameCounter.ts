@@ -1,3 +1,9 @@
+export interface FrameStats {
+  fps: number
+  fps95?: number
+  frameTimeMs?: number
+}
+
 export default class RollingFrameCounter {
   #head = 0
   #samples: Array<number> = []
@@ -14,6 +20,25 @@ export default class RollingFrameCounter {
 
   record(timestamp: number) {
     this.#samples.push(timestamp)
+  }
+
+  stats(timestamp: number): FrameStats {
+    const fps = this.count(timestamp)
+    const intervals: Array<number> = []
+    for (let index = this.#head + 1; index < this.#samples.length; index++) {
+      intervals.push(this.#samples[index] - this.#samples[index - 1])
+    }
+    if (intervals.length === 0) {
+      return {fps}
+    }
+    const frameTimeMs = intervals.reduce((sum, interval) => sum + interval, 0) / intervals.length
+    intervals.sort((a, b) => a - b)
+    const p95Interval = intervals[Math.ceil(intervals.length * 0.95) - 1]
+    return {
+      fps,
+      fps95: p95Interval > 0 ? 1000 / p95Interval : undefined,
+      frameTimeMs,
+    }
   }
 
   #prune(timestamp: number) {

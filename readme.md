@@ -1,6 +1,6 @@
 # three-fiber-universal-fps-overlay
 
-A Manifest V3 Chrome extension that overlays the actual render rate of foreign WebGL and WebGPU canvases, including Three.js and React Three Fiber scenes you do not control.
+A Manifest V3 Chrome extension that shows the actual render rate of foreign WebGL and WebGPU canvases, including Three.js and React Three Fiber scenes you do not control.
 
 It does not use React, Three.js, R3F hooks, or page source access. The extension instruments browser rendering entry points at `document_start` and counts at most one render per canvas per browser animation frame.
 
@@ -15,9 +15,19 @@ Then open `chrome://extensions`, enable **Developer mode**, choose **Load unpack
 
 Because the extension deliberately matches `<all_urls>`, Chrome grants it site access on pages where content scripts are allowed. Chrome-internal pages such as `chrome://` cannot be instrumented by ordinary extensions.
 
+## Display and metrics
+
+By default the toolbar icon shows the number for the busiest canvas of the current tab (any frame), color-coded green (≥ 55 FPS), amber (≥ 30 FPS) or red. Hovering the icon lists all metrics. Clicking the icon opens the options, where you can choose:
+
+- **Display:** toolbar icon (default), toolbar badge or the previous in-canvas overlay
+- **Metric:**
+  - `fps`: frames rendered in the last second
+  - `fps95`: “5% low” FPS, derived from the 95th percentile frame time of the last second (95% of frames were at least this fast)
+  - `ms`: average frame time in milliseconds over the last second
+
 ## What the number means
 
-The overlay is a rolling one-second count of browser frames in which the canvas performed rendering work.
+The FPS metric is a rolling one-second count of browser frames in which the canvas performed rendering work.
 
 This is intentionally different from a generic `requestAnimationFrame` counter. For example, an R3F scene using `frameloop="demand"` falls to `0 FPS` when it is idle instead of continuing to report the monitor refresh rate.
 
@@ -43,11 +53,11 @@ Multiple WebGL draw calls from a single Three.js render are collapsed into one c
 
 ## Architecture
 
-The extension uses one static MV3 content script in the page's `MAIN` JavaScript world at `document_start`. Running in the page world is necessary because patching WebGL methods in Chrome's isolated extension world would not affect the methods used by the site's renderer.
+The instrumentation is a static MV3 content script in the page's `MAIN` JavaScript world at `document_start`. Running in the page world is necessary because patching WebGL methods in Chrome's isolated extension world would not affect the methods used by the site's renderer.
 
 Keeping the overlay manager in the same page-world script also lets the instrumentation retain direct references to canvases inside closed shadow roots. The visual label itself lives in a closed shadow root, uses `pointer-events: none`, and is positioned from the canvas's viewport rectangle.
 
-No service worker, remote code, network requests, storage, or extension API permissions are required.
+A small bridge content script in the isolated world relays settings from `chrome.storage.sync` into the page world and forwards per-frame stats (4× per second) to the service worker, which draws the toolbar icon with `OffscreenCanvas`. The only permission is `storage`. There is no remote code and there are no network requests.
 
 ## Development
 
