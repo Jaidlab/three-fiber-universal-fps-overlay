@@ -106,3 +106,6 @@ test('averages page work per rendered frame independently of the frame interval'
   expect(stats.frameWorkMs).toBeCloseTo(4)
   expect(getMetric('ms').format(stats)).toBe('4.0')
 })
+test('has a short idle label per metric', () => {
+  expect([getMetric('fps').idleLabel, getMetric('fps95').idleLabel, getMetric('ms').idleLabel]).toEqual(['FPS', 'F95', 'MS'])
+})

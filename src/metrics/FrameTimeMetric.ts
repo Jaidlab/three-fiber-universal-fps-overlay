@@ -4,6 +4,7 @@ import {Metric} from './base/Metric.ts'
 
 export class FrameTimeMetric extends Metric {
   id = 'ms' as const
+  idleLabel = 'MS'
   title = 'Frame time (ms of page work per rendered frame)'
   unit = 'ms'
   formatLabel(stats: FrameStats) {

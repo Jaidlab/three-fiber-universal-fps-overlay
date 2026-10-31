@@ -72,7 +72,8 @@ function drawIconSet(text: string, color: string) {
   return Object.fromEntries(ICON_SIZES.map(size => [size, drawIcon(text, color, size)]))
 }
 // readable on both toolbar themes, used before any page reported the theme
-const idleIcon = drawIconSet('FPS', '#9aa0a6')
+const neutralGray = '#9aa0a6'
+const idleIconFor = (color = neutralGray) => drawIconSet(getMetric(settings.metric).idleLabel, color)
 function describe(stats: FrameStats) {
   return Object.values(metrics).map(metric => metric.formatLabel(stats)).join(' · ')
 }
@@ -99,7 +100,7 @@ function bestStats(tabId: number) {
 }
 async function render(tabId: number) {
   const stats = settings.display === 'overlay' ? undefined : bestStats(tabId)
-  let key = 'idle'
+  let key = `idle|${settings.metric}|${darkTheme}`
   let text = ''
   let level: keyof typeof palette = 'idle'
   let metric: Metric | undefined
@@ -118,7 +119,7 @@ async function render(tabId: number) {
       await Promise.all([
         chrome.action.setIcon({
           tabId,
-          imageData: idleIcon,
+          imageData: idleIconFor(textColor('idle')),
         }),
         chrome.action.setBadgeText({
           tabId,
@@ -152,7 +153,7 @@ async function render(tabId: number) {
     await Promise.all([
       chrome.action.setIcon({
         tabId,
-        imageData: idleIcon,
+        imageData: idleIconFor(textColor('idle')),
       }),
       chrome.action.setBadgeText({
         tabId,
@@ -210,8 +211,9 @@ async function handleStats(message: StatsMessage, sender: chrome.runtime.Message
   await render(tabId)
   scheduleReset(tabId)
 }
-const setIdleIcon = () => {
-  chrome.action.setIcon({imageData: idleIcon}).catch(() => {})
+const setIdleIcon = async () => {
+  await settingsLoaded
+  await chrome.action.setIcon({imageData: idleIconFor()}).catch(() => {})
 }
 setIdleIcon()
 chrome.runtime.onStartup.addListener(setIdleIcon)
@@ -236,6 +238,7 @@ chrome.storage.onChanged.addListener((_changes, area) => {
   void loadSettings().then(async () => {
     const tabIds = new Set([...renderedKeys.keys(), ...frameEntries.keys()])
     renderedKeys.clear()
+    await setIdleIcon()
     await Promise.all([...tabIds].map(tabId => render(tabId)))
   })
 })

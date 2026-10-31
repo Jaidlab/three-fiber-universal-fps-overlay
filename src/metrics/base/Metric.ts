@@ -3,6 +3,8 @@ import type {MetricId} from '../../settings.ts'
 
 export abstract class Metric {
   abstract readonly id: MetricId
+  // shown in the toolbar icon while there is no canvas to measure
+  abstract readonly idleLabel: string
   abstract readonly title: string
   abstract readonly unit: string
   format(stats: FrameStats) {
