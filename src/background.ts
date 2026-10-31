@@ -4,6 +4,7 @@ import type {FrameStats} from './rollingFrameCounter.ts'
 import type {Settings} from './settings.ts'
 
 import {getMetric, metrics} from './metrics/index.ts'
+import {drawPixelText} from './pixelFont.ts'
 import {normalizeStats} from './protocol.ts'
 import {defaultSettings, readSettings} from './settings.ts'
 
@@ -42,6 +43,10 @@ function drawIcon(text: string, background: string, size: number) {
   context.beginPath()
   context.roundRect(0, 0, size, size, size * 0.18)
   context.fill()
+  context.fillStyle = '#fff'
+  if (size < 24 && drawPixelText(context, text, size)) {
+    return context.getImageData(0, 0, size, size)
+  }
   const family = '"Bahnschrift SemiCondensed", Bahnschrift, "Arial Narrow", system-ui, sans-serif'
   const maxWidth = size * 0.96
   let fontSize = size * 0.8
