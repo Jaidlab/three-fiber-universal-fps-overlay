@@ -8,6 +8,7 @@ export const settingsEvent = `${prefix}:settings`
 export const statsEvent = `${prefix}:stats`
 
 export interface StatsMessage {
+  dark?: boolean
   stats: FrameStats | null
   type: 'stats'
 }

@@ -15,7 +15,7 @@ const record = (counter: RollingFrameCounter, intervals: Array<number>) => {
 }
 test('derives average frame time and 5% low FPS from frame intervals', () => {
   const counter = new RollingFrameCounter(1000)
-  const intervals = Array.from({length: 40}, (_, index) => ([7, 23, 31].includes(index) ? 50 : 20))
+  const intervals = Array.from({length: 40}, (_, index) => [7, 23, 31].includes(index) ? 50 : 20)
   const end = record(counter, intervals)
   const stats = counter.stats(end)
   expect(stats.fps).toBe(41)
@@ -37,8 +37,41 @@ test('formats every metric', () => {
   }
   expect(getMetric('fps').formatLabel(stats)).toBe('60 FPS')
   expect(getMetric('fps95').formatLabel(stats)).toBe('48 FPS95')
-  expect(getMetric('ms').formatLabel(stats)).toBe('16.7 ms')
+  expect(getMetric('ms').formatLabel(stats)).toBe('17 ms')
   expect(getMetric('ms').formatCompact(stats)).toBe('17')
+  const ms = getMetric('ms')
+  expect(ms.formatCompact({
+    fps: 1,
+    frameWorkMs: 9.94,
+  })).toBe('9.9')
+  expect(ms.formatCompact({
+    fps: 1,
+    frameWorkMs: 9.96,
+  })).toBe('10')
+  expect(ms.formatCompact({
+    fps: 1,
+    frameWorkMs: 999.4,
+  })).toBe('999')
+  expect(ms.formatCompact({
+    fps: 1,
+    frameWorkMs: 999.6,
+  })).toBe('1s')
+  expect(ms.formatCompact({
+    fps: 1,
+    frameWorkMs: 42_000,
+  })).toBe('42s')
+  expect(ms.formatCompact({
+    fps: 1,
+    frameWorkMs: 500_000,
+  })).toBe('99s')
+  expect(ms.formatLabel({
+    fps: 1,
+    frameWorkMs: 2500,
+  })).toBe('3s')
+  expect(ms.formatLabel({
+    fps: 1,
+    frameWorkMs: 120,
+  })).toBe('120 ms')
   expect(getMetric('ms').formatCompact({
     fps: 240,
     frameWorkMs: 4.16,

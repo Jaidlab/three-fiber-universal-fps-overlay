@@ -6,11 +6,19 @@ export class FrameTimeMetric extends Metric {
   id = 'ms' as const
   title = 'Frame time (ms of page work per rendered frame)'
   unit = 'ms'
-  formatCompactValue(value: number) {
-    return value < 10 ? value.toFixed(1) : String(Math.round(value))
+  formatLabel(stats: FrameStats) {
+    const text = this.format(stats)
+    return text.endsWith('s') ? text : `${text} ${this.unit}`
   }
+  // d.d below 10 ms, integer ms up to 999, then whole seconds capped at 99s
   formatValue(value: number) {
-    return value < 100 ? value.toFixed(1) : String(Math.round(value))
+    if (value < 9.95) {
+      return value.toFixed(1)
+    }
+    if (Math.round(value) < 1000) {
+      return String(Math.round(value))
+    }
+    return `${Math.min(99, Math.round(value / 1000))}s`
   }
   getFpsEquivalent(stats: FrameStats) {
     if (stats.frameWorkMs === undefined) {

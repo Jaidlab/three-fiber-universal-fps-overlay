@@ -19,31 +19,37 @@ const frameEntries = new Map<number, Map<number, FrameEntry>>
 const renderedKeys = new Map<number, string>
 const resetTimers = new Map<number, ReturnType<typeof setTimeout>>
 let settings: Settings = defaultSettings
+// the service worker cannot query prefers-color-scheme itself, so the bridge reports it
+let darkTheme = true
 const settingsLoaded = loadSettings()
 async function loadSettings() {
   settings = await readSettings()
 }
-function colorFor(metric: Metric, stats: FrameStats) {
+// [on dark toolbar, on light toolbar]
+const palette = {
+  good: ['#4ade80', '#15803d'],
+  okay: ['#fbbf24', '#b45309'],
+  bad: ['#f87171', '#b91c1c'],
+  idle: ['#bdc1c6', '#5f6368'],
+} as const
+function levelFor(metric: Metric, stats: FrameStats) {
   const fps = metric.getFpsEquivalent(stats) ?? 0
   if (fps >= 55) {
-    return '#15803d'
+    return 'good'
   }
   if (fps >= 30) {
-    return '#b45309'
+    return 'okay'
   }
   if (fps > 0) {
-    return '#b91c1c'
+    return 'bad'
   }
-  return '#3f3f46'
+  return 'idle'
 }
-function drawIcon(text: string, background: string, size: number) {
+const textColor = (level: keyof typeof palette) => palette[level][darkTheme ? 0 : 1]
+function drawIcon(text: string, color: string, size: number) {
   const canvas = new OffscreenCanvas(size, size)
   const context = canvas.getContext('2d')!
-  context.fillStyle = background
-  context.beginPath()
-  context.roundRect(0, 0, size, size, size * 0.18)
-  context.fill()
-  context.fillStyle = '#fff'
+  context.fillStyle = color
   if (size < 24 && drawPixelText(context, text, size)) {
     return context.getImageData(0, 0, size, size)
   }
@@ -57,16 +63,16 @@ function drawIcon(text: string, background: string, size: number) {
   }
   const measured = context.measureText(text)
   const glyphHeight = measured.actualBoundingBoxAscent + measured.actualBoundingBoxDescent
-  context.fillStyle = '#fff'
   context.textAlign = 'center'
   context.textBaseline = 'alphabetic'
   context.fillText(text, size / 2, (size + glyphHeight) / 2 - measured.actualBoundingBoxDescent)
   return context.getImageData(0, 0, size, size)
 }
-function drawIconSet(text: string, background: string) {
-  return Object.fromEntries(ICON_SIZES.map(size => [size, drawIcon(text, background, size)]))
+function drawIconSet(text: string, color: string) {
+  return Object.fromEntries(ICON_SIZES.map(size => [size, drawIcon(text, color, size)]))
 }
-const idleIcon = drawIconSet('FPS', '#3f3f46')
+// readable on both toolbar themes, used before any page reported the theme
+const idleIcon = drawIconSet('FPS', '#9aa0a6')
 function describe(stats: FrameStats) {
   return Object.values(metrics).map(metric => metric.formatLabel(stats)).join(' · ')
 }
@@ -95,13 +101,13 @@ async function render(tabId: number) {
   const stats = settings.display === 'overlay' ? undefined : bestStats(tabId)
   let key = 'idle'
   let text = ''
-  let color = ''
+  let level: keyof typeof palette = 'idle'
   let metric: Metric | undefined
   if (stats) {
     metric = getMetric(settings.metric)
     text = settings.display === 'icon' ? metric.formatCompact(stats) : metric.format(stats)
-    color = colorFor(metric, stats)
-    key = `${settings.display}|${text}|${color}`
+    level = levelFor(metric, stats)
+    key = `${settings.display}|${text}|${level}|${darkTheme}`
   }
   if (renderedKeys.get(tabId) === key) {
     return
@@ -130,7 +136,7 @@ async function render(tabId: number) {
       await Promise.all([
         chrome.action.setIcon({
           tabId,
-          imageData: drawIconSet(text, color),
+          imageData: drawIconSet(text, textColor(level)),
         }),
         chrome.action.setBadgeText({
           tabId,
@@ -154,7 +160,7 @@ async function render(tabId: number) {
       }),
       chrome.action.setBadgeBackgroundColor({
         tabId,
-        color,
+        color: palette[level][1],
       }),
       chrome.action.setBadgeTextColor({
         tabId,
@@ -183,6 +189,9 @@ async function handleStats(message: StatsMessage, sender: chrome.runtime.Message
     return
   }
   await settingsLoaded
+  if (typeof message.dark === 'boolean') {
+    darkTheme = message.dark
+  }
   const frameId = sender.frameId ?? 0
   const stats = normalizeStats(message.stats)
   let frames = frameEntries.get(tabId)

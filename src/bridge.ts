@@ -5,6 +5,7 @@ import {helloEvent, normalizeStats, settingsEvent, statsEvent} from './protocol.
 import {defaultSettings, readSettings} from './settings.ts'
 
 let settings: Settings = defaultSettings
+const darkScheme = matchMedia('(prefers-color-scheme: dark)')
 function postSettings() {
   globalThis.dispatchEvent(new CustomEvent(settingsEvent, {detail: JSON.stringify(settings)}))
 }
@@ -25,6 +26,7 @@ function forwardStats(event: Event) {
   }
   const message: StatsMessage = {
     type: 'stats',
+    dark: darkScheme.matches,
     stats: normalizeStats(stats),
   }
   try {
