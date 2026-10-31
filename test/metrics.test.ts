@@ -13,14 +13,13 @@ const record = (counter: RollingFrameCounter, intervals: Array<number>) => {
   }
   return timestamp
 }
-
 test('derives average frame time and 5% low FPS from frame intervals', () => {
   const counter = new RollingFrameCounter(1000)
-  const intervals = Array.from({length: 40}, (_, index) => [7, 23, 31].includes(index) ? 50 : 20)
+  const intervals = Array.from({length: 40}, (_, index) => ([7, 23, 31].includes(index) ? 50 : 20))
   const end = record(counter, intervals)
   const stats = counter.stats(end)
   expect(stats.fps).toBe(41)
-  expect(stats.frameTimeMs).toBeCloseTo((37 * 20 + 3 * 50) / 40)
+  expect(stats.frameWorkMs).toBe(undefined)
   expect(stats.fps95).toBe(20)
 })
 test('has no interval metrics with fewer than two frames', () => {
@@ -31,16 +30,46 @@ test('has no interval metrics with fewer than two frames', () => {
   expect(getMetric('fps95').formatLabel(counter.stats(0))).toBe('– FPS95')
 })
 test('formats every metric', () => {
-  const stats = {fps: 60, fps95: 47.6, frameTimeMs: 16.666}
+  const stats = {
+    fps: 60,
+    fps95: 47.6,
+    frameWorkMs: 16.666,
+  }
   expect(getMetric('fps').formatLabel(stats)).toBe('60 FPS')
   expect(getMetric('fps95').formatLabel(stats)).toBe('48 FPS95')
   expect(getMetric('ms').formatLabel(stats)).toBe('16.7 ms')
   expect(getMetric('ms').formatCompact(stats)).toBe('17')
-  expect(getMetric('ms').formatCompact({fps: 240, frameTimeMs: 4.16})).toBe('4.2')
+  expect(getMetric('ms').formatCompact({
+    fps: 240,
+    frameWorkMs: 4.16,
+  })).toBe('4.2')
   expect(getMetric('ms').getFpsEquivalent(stats)).toBeCloseTo(60, 0)
 })
 test('falls back to defaults for unknown settings', () => {
-  expect(normalizeSettings(undefined)).toEqual(defaultSettings)
-  expect(normalizeSettings({display: 'overlay', metric: 'nope'})).toEqual({display: 'overlay', metric: 'fps'})
-  expect(normalizeSettings({display: 'badge', metric: 'ms'})).toEqual({display: 'badge', metric: 'ms'})
+  expect(normalizeSettings()).toEqual(defaultSettings)
+  expect(normalizeSettings({
+    display: 'overlay',
+    metric: 'nope',
+  })).toEqual({
+    display: 'overlay',
+    metric: 'fps',
+  })
+  expect(normalizeSettings({
+    display: 'badge',
+    metric: 'ms',
+  })).toEqual({
+    display: 'badge',
+    metric: 'ms',
+  })
+})
+test('averages page work per rendered frame independently of the frame interval', () => {
+  const counter = new RollingFrameCounter(1000)
+  for (let index = 0; index < 60; index++) {
+    counter.record(index * 16.67)
+    counter.recordWork(index * 16.67, index % 2 === 0 ? 3 : 5)
+  }
+  const stats = counter.stats(59 * 16.67)
+  expect(stats.fps).toBe(60)
+  expect(stats.frameWorkMs).toBeCloseTo(4)
+  expect(getMetric('ms').format(stats)).toBe('4.0')
 })

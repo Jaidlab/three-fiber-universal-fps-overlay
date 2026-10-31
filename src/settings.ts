@@ -20,7 +20,7 @@ export const defaultSettings: Settings = {
 
 const metricIds = new Set<unknown>(['fps', 'fps95', 'ms'] satisfies Array<MetricId>)
 
-export const normalizeSettings = (value: unknown): Settings => {
+export const normalizeSettings = (value?: unknown): Settings => {
   const input = typeof value === 'object' && value !== null ? value as Partial<Record<keyof Settings, unknown>> : {}
   return {
     display: typeof input.display === 'string' && Object.hasOwn(displayModes, input.display) ? input.display as DisplayMode : defaultSettings.display,

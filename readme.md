@@ -23,7 +23,7 @@ By default the toolbar icon shows the number for the busiest canvas of the curre
 - **Metric:**
   - `fps`: frames rendered in the last second
   - `fps95`: “5% low” FPS, derived from the 95th percentile frame time of the last second (95% of frames were at least this fast)
-  - `ms`: average frame time in milliseconds over the last second
+  - `ms`: average main-thread work per rendered frame over the last second, measured as the time spent inside the page’s `requestAnimationFrame` callbacks (game logic plus render command submission). Unlike the frame interval, it doesn’t snap to 16.7 ms under vsync. GPU execution time is not included because browsers gate GPU timer queries behind flags.
 
 ## What the number means
 

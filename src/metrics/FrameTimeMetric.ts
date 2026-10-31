@@ -4,7 +4,7 @@ import {Metric} from './base/Metric.ts'
 
 export class FrameTimeMetric extends Metric {
   id = 'ms' as const
-  title = 'Frame time (average ms per frame)'
+  title = 'Frame time (ms of page work per rendered frame)'
   unit = 'ms'
   formatCompactValue(value: number) {
     return value < 10 ? value.toFixed(1) : String(Math.round(value))
@@ -13,12 +13,13 @@ export class FrameTimeMetric extends Metric {
     return value < 100 ? value.toFixed(1) : String(Math.round(value))
   }
   getFpsEquivalent(stats: FrameStats) {
-    if (stats.frameTimeMs === undefined) {
+    if (stats.frameWorkMs === undefined) {
       return stats.fps
     }
-    return 1000 / stats.frameTimeMs
+    // judged by headroom: work that would still allow this many frames per second
+    return 1000 / Math.max(stats.frameWorkMs, 0.001)
   }
   getValue(stats: FrameStats) {
-    return stats.frameTimeMs
+    return stats.frameWorkMs
   }
 }

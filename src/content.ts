@@ -33,6 +33,10 @@ let tickerStarted = false
 let settings: Settings = defaultSettings
 let lastReportAt = Number.NEGATIVE_INFINITY
 let lastReportWasEmpty = false
+let workFrameTimestamp = Number.NaN
+let workFrameMs = 0
+let callbackDepth = 0
+const renderedInWorkFrame = new Set<OverlayState>
 function importantStyle(element: HTMLElement, property: string, value: string) {
   element.style.setProperty(property, value, 'important')
 }
@@ -145,6 +149,7 @@ function reportBest(timestamp: number, best: FrameStats | null) {
 }
 function tick(timestamp: number) {
   animationFrameSerial += 1
+  enterWorkFrame(timestamp)
   let best: FrameStats | null = null
   for (const state of states.values()) {
     if (!state.canvas.isConnected) {
@@ -191,13 +196,34 @@ function ensureTicker() {
   tickerStarted = true
   nativeRequestAnimationFrame(tick)
 }
+function finishWorkFrame() {
+  if (workFrameMs > 0) {
+    const now = nativePerformanceNow()
+    for (const state of renderedInWorkFrame) {
+      state.counter.recordWork(now, workFrameMs)
+    }
+  }
+  renderedInWorkFrame.clear()
+  workFrameMs = 0
+}
+// all callbacks of one animation frame receive the same timestamp
+function enterWorkFrame(timestamp: number) {
+  if (timestamp !== workFrameTimestamp) {
+    finishWorkFrame()
+    workFrameTimestamp = timestamp
+  }
+}
 function markCanvasRender(canvas: HTMLCanvasElement) {
   ensureTicker()
+  const state = stateFor(canvas)
+  if (callbackDepth > 0) {
+    renderedInWorkFrame.add(state)
+  }
   if (lastMarkedAnimationFrame.get(canvas) === animationFrameSerial) {
     return
   }
   lastMarkedAnimationFrame.set(canvas, animationFrameSerial)
-  stateFor(canvas).counter.record(nativePerformanceNow())
+  state.counter.record(nativePerformanceNow())
 }
 function markWebGLRender(context: unknown) {
   if (typeof context !== 'object' || context === null) {
@@ -327,6 +353,39 @@ function patchWebGPUContext(context: unknown, canvas: HTMLCanvasElement) {
   markPatched(wrapped, WEBGPU_PATCHED)
   replaceMethod(prototype, 'getCurrentTexture', wrapped)
 }
+function wrapRequestAnimationFrame() {
+  const original: unknown = Reflect.get(globalThis, 'requestAnimationFrame')
+  if (typeof original !== 'function') {
+    return
+  }
+  const callable = original as Callable
+  if (isPatched(callable)) {
+    return
+  }
+  function wrapped(this: unknown, ...args: Array<unknown>) {
+    const callback = args[0]
+    if (typeof callback !== 'function') {
+      return nativeReflectApply(callable, this, args)
+    }
+    const timedCallback = function (this: unknown, ...callbackArgs: Array<unknown>) {
+      const timestamp = callbackArgs[0]
+      if (typeof timestamp === 'number') {
+        enterWorkFrame(timestamp)
+      }
+      const start = nativePerformanceNow()
+      callbackDepth += 1
+      try {
+        return nativeReflectApply(callback as Callable, this, callbackArgs)
+      } finally {
+        callbackDepth -= 1
+        workFrameMs += nativePerformanceNow() - start
+      }
+    }
+    return nativeReflectApply(callable, this, [timedCallback, ...args.slice(1)])
+  }
+  markPatched(wrapped)
+  replaceMethod(globalThis, 'requestAnimationFrame', wrapped)
+}
 function wrapCanvasGetContext() {
   const prototype = HTMLCanvasElement.prototype
   const original: unknown = Reflect.get(prototype, 'getContext')
@@ -373,6 +432,7 @@ const webgl2Methods = [
   'blitFramebuffer',
 ]
 listenForSettings()
+wrapRequestAnimationFrame()
 wrapCanvasGetContext()
 if (typeof WebGLRenderingContext !== 'undefined') {
   for (const name of webgl1Methods) {
