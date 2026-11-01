@@ -46,13 +46,30 @@ function levelFor(metric: Metric, stats: FrameStats) {
   return 'idle'
 }
 const textColor = (level: keyof typeof palette) => palette[level][darkTheme ? 0 : 1]
-function drawIcon(text: string, color: string, size: number) {
-  const canvas = new OffscreenCanvas(size, size)
-  const context = canvas.getContext('2d')!
-  context.fillStyle = color
-  if (size < 24 && drawPixelText(context, text, size)) {
-    return context.getImageData(0, 0, size, size)
+// pixel glyphs are written straight into the buffer, a canvas round trip can block on a busy GPU process
+function drawPixelIcon(text: string, color: string, size: number) {
+  const image = new ImageData(size, size)
+  const rgb = [1, 3, 5].map(offset => Number.parseInt(color.slice(offset, offset + 2), 16))
+  const fillRect = (left: number, top: number, width: number, height: number) => {
+    for (let y = top; y < top + height; y++) {
+      for (let x = left; x < left + width; x++) {
+        image.data.set([...rgb, 255], (y * size + x) * 4)
+      }
+    }
   }
+  return drawPixelText(fillRect, text, size) ? image : undefined
+}
+function drawIcon(text: string, color: string, size: number) {
+  if (size < 24) {
+    const pixelIcon = drawPixelIcon(text, color, size)
+    if (pixelIcon) {
+      return pixelIcon
+    }
+  }
+  const canvas = new OffscreenCanvas(size, size)
+  // willReadFrequently keeps the canvas in software, so getImageData never waits for the GPU
+  const context = canvas.getContext('2d', {willReadFrequently: true})!
+  context.fillStyle = color
   const family = '"Bahnschrift SemiCondensed", Bahnschrift, "Arial Narrow", system-ui, sans-serif'
   const maxWidth = size * 0.96
   let fontSize = size * 0.8
@@ -68,8 +85,19 @@ function drawIcon(text: string, color: string, size: number) {
   context.fillText(text, size / 2, (size + glyphHeight) / 2 - measured.actualBoundingBoxDescent)
   return context.getImageData(0, 0, size, size)
 }
+const iconCache = new Map<string, Record<string, ImageData>>
 function drawIconSet(text: string, color: string) {
-  return Object.fromEntries(ICON_SIZES.map(size => [size, drawIcon(text, color, size)]))
+  const key = `${text}|${color}`
+  const cached = iconCache.get(key)
+  if (cached) {
+    return cached
+  }
+  const iconSet = Object.fromEntries(ICON_SIZES.map(size => [size, drawIcon(text, color, size)]))
+  if (iconCache.size >= 512) {
+    iconCache.clear()
+  }
+  iconCache.set(key, iconSet)
+  return iconSet
 }
 // readable on both toolbar themes, used before any page reported the theme
 const neutralGray = '#9aa0a6'

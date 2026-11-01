@@ -22,7 +22,7 @@ const glyphHeight = 9
 const measure = (text: string, gap: number) => [...text].reduce((width, character, index) => width + glyphRows[character][0].length + (index > 0 ? gap : 0), 0)
 
 // returns false if the text cannot be drawn pixel-perfect into the given square
-export const drawPixelText = (context: OffscreenCanvasRenderingContext2D, text: string, size: number) => {
+export const drawPixelText = (fillRect: (x: number, y: number, width: number, height: number) => void, text: string, size: number) => {
   if ([...text].some(character => !Object.hasOwn(glyphRows, character))) {
     return false
   }
@@ -40,7 +40,7 @@ export const drawPixelText = (context: OffscreenCanvasRenderingContext2D, text: 
     for (const [rowIndex, row] of rows.entries()) {
       for (const [column, pixel] of [...row].entries()) {
         if (pixel === '#') {
-          context.fillRect(x + column * scale, y + rowIndex * scale, scale, scale)
+          fillRect(x + column * scale, y + rowIndex * scale, scale, scale)
         }
       }
     }
