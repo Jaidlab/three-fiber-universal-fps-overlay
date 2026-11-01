@@ -3,7 +3,7 @@ import type {FrameStats} from '../rollingFrameCounter.ts'
 import {Metric} from './base/Metric.ts'
 
 export class FrameTimeMetric extends Metric {
-  id = 'ms' as const
+  id: 'gpu' | 'ms' = 'ms'
   idleLabel = 'MS'
   title = 'Frame time (ms of page work per rendered frame)'
   unit = 'ms'

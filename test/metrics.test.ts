@@ -2,6 +2,7 @@ import {expect, test} from 'bun:test'
 
 import {getMetric} from '#src/metrics/index.ts'
 import RollingFrameCounter from '#src/rollingFrameCounter.ts'
+import RollingSum from '#src/rollingSum.ts'
 import {defaultSettings, normalizeSettings} from '#src/settings.ts'
 
 const record = (counter: RollingFrameCounter, intervals: Array<number>) => {
@@ -15,7 +16,7 @@ const record = (counter: RollingFrameCounter, intervals: Array<number>) => {
 }
 test('derives average frame time and 5% low FPS from frame intervals', () => {
   const counter = new RollingFrameCounter(1000)
-  const intervals = Array.from({length: 40}, (_, index) => [7, 23, 31].includes(index) ? 50 : 20)
+  const intervals = Array.from({length: 40}, (_, index) => ([7, 23, 31].includes(index) ? 50 : 20))
   const end = record(counter, intervals)
   const stats = counter.stats(end)
   expect(stats.fps).toBe(41)
@@ -108,4 +109,27 @@ test('averages page work per rendered frame independently of the frame interval'
 })
 test('has a short idle label per metric', () => {
   expect([getMetric('fps').idleLabel, getMetric('fps95').idleLabel, getMetric('ms').idleLabel]).toEqual(['FPS', 'F95', 'MS'])
+  expect(getMetric('gpu').idleLabel).toBe('GPU')
+})
+test('formats GPU frame time and sums busy time in a rolling window', () => {
+  const gpu = getMetric('gpu')
+  expect(gpu.formatLabel({
+    fps: 17,
+    gpuFrameMs: 58.8,
+  })).toBe('59 ms GPU')
+  expect(gpu.formatCompact({
+    fps: 17,
+    gpuFrameMs: 58.8,
+  })).toBe('59')
+  expect(gpu.formatLabel({fps: 17})).toBe('– ms GPU')
+  expect(gpu.getFpsEquivalent({
+    fps: 17,
+    gpuFrameMs: 50,
+  })).toBe(20)
+  const sum = new RollingSum(1000)
+  expect(sum.sum(0)).toBe(undefined)
+  sum.add(0, 10)
+  sum.add(500, 20)
+  expect(sum.sum(900)).toBe(30)
+  expect(sum.sum(1200)).toBe(20)
 })

@@ -4,6 +4,7 @@ import type {Settings} from './settings.ts'
 import {getMetric} from './metrics/index.ts'
 import {helloEvent, settingsEvent, statsEvent} from './protocol.ts'
 import RollingFrameCounter from './rollingFrameCounter.ts'
+import RollingSum from './rollingSum.ts'
 import {defaultSettings, normalizeSettings} from './settings.ts'
 
 const PATCHED = Symbol.for('three-fiber-universal-fps-overlay.patched.v1')
@@ -37,6 +38,9 @@ let workFrameTimestamp = Number.NaN
 let workFrameMs = 0
 let callbackDepth = 0
 const renderedInWorkFrame = new Set<OverlayState>
+// GPU busy time of all WebGPU queues on the page, attributed to canvases by their frame count
+const gpuBusy = new RollingSum(WINDOW_MS)
+const lastGpuDoneAt = new WeakMap<object, number>
 function importantStyle(element: HTMLElement, property: string, value: string) {
   element.style.setProperty(property, value, 'important')
 }
@@ -158,6 +162,10 @@ function tick(timestamp: number) {
       continue
     }
     const stats = state.counter.stats(timestamp)
+    const gpuMs = gpuBusy.sum(timestamp)
+    if (gpuMs !== undefined && stats.fps > 0) {
+      stats.gpuFrameMs = gpuMs / stats.fps
+    }
     if (!best || stats.fps > best.fps) {
       best = stats
     }
@@ -353,6 +361,39 @@ function patchWebGPUContext(context: unknown, canvas: HTMLCanvasElement) {
   markPatched(wrapped, WEBGPU_PATCHED)
   replaceMethod(prototype, 'getCurrentTexture', wrapped)
 }
+// times every submission until the GPU reports it done, minus the time it waited behind earlier work on the same queue
+function wrapGpuQueueSubmit() {
+  if (typeof GPUQueue === 'undefined') {
+    return
+  }
+  const prototype = GPUQueue.prototype
+  const original: unknown = Reflect.get(prototype, 'submit')
+  const onSubmittedWorkDone: unknown = Reflect.get(prototype, 'onSubmittedWorkDone')
+  if (typeof original !== 'function' || typeof onSubmittedWorkDone !== 'function') {
+    return
+  }
+  const callable = original as Callable
+  if (isPatched(callable, WEBGPU_PATCHED)) {
+    return
+  }
+  function wrapped(this: unknown, ...args: Array<unknown>) {
+    const submittedAt = nativePerformanceNow()
+    const result = nativeReflectApply(callable, this, args)
+    const queue = this
+    if (typeof queue === 'object' && queue !== null) {
+      const done = nativeReflectApply(onSubmittedWorkDone as Callable, queue, []) as Promise<void>
+      done.then(() => {
+        const doneAt = nativePerformanceNow()
+        const startedAt = Math.max(submittedAt, lastGpuDoneAt.get(queue) ?? submittedAt)
+        lastGpuDoneAt.set(queue, doneAt)
+        gpuBusy.add(doneAt, Math.max(0, doneAt - startedAt))
+      }, () => {})
+    }
+    return result
+  }
+  markPatched(wrapped, WEBGPU_PATCHED)
+  replaceMethod(prototype, 'submit', wrapped)
+}
 function wrapRequestAnimationFrame() {
   const original: unknown = Reflect.get(globalThis, 'requestAnimationFrame')
   if (typeof original !== 'function') {
@@ -434,6 +475,7 @@ const webgl2Methods = [
 listenForSettings()
 wrapRequestAnimationFrame()
 wrapCanvasGetContext()
+wrapGpuQueueSubmit()
 if (typeof WebGLRenderingContext !== 'undefined') {
   for (const name of webgl1Methods) {
     wrapWebGLMethod(WebGLRenderingContext.prototype, name)

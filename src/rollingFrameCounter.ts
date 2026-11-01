@@ -2,6 +2,7 @@ export interface FrameStats {
   fps: number
   fps95?: number
   frameWorkMs?: number
+  gpuFrameMs?: number
 }
 
 export default class RollingFrameCounter {

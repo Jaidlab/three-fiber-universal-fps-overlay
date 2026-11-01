@@ -6,7 +6,7 @@ export const displayModes = {
 
 export type DisplayMode = keyof typeof displayModes
 
-export type MetricId = 'fps95' | 'fps' | 'ms'
+export type MetricId = 'fps95' | 'fps' | 'gpu' | 'ms'
 
 export interface Settings {
   display: DisplayMode
@@ -18,7 +18,7 @@ export const defaultSettings: Settings = {
   metric: 'fps',
 }
 
-const metricIds = new Set<unknown>(['fps', 'fps95', 'ms'] satisfies Array<MetricId>)
+const metricIds = new Set<unknown>(['fps', 'fps95', 'ms', 'gpu'] satisfies Array<MetricId>)
 
 export const normalizeSettings = (value?: unknown): Settings => {
   const input = typeof value === 'object' && value !== null ? value as Partial<Record<keyof Settings, unknown>> : {}

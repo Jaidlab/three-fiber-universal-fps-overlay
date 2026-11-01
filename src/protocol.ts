@@ -28,5 +28,6 @@ export const normalizeStats = (value: unknown): FrameStats | null => {
     fps,
     fps95: finiteOrUndefined(input.fps95),
     frameWorkMs: finiteOrUndefined(input.frameWorkMs),
+    gpuFrameMs: finiteOrUndefined(input.gpuFrameMs),
   }
 }
