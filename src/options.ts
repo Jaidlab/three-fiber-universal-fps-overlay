@@ -20,5 +20,4 @@ const save = () => {
 }
 displaySelect.addEventListener('change', save)
 metricSelect.addEventListener('change', save)
-// eslint-disable-next-line unicorn/prefer-top-level-await -- not available in classic scripts
 load().catch(console.error)

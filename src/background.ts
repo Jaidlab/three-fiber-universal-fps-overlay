@@ -172,5 +172,4 @@ chrome.tabs.onRemoved.addListener(tabId => {
   clearTimeout(expiryTimers.get(tabId))
   expiryTimers.delete(tabId)
 })
-// eslint-disable-next-line unicorn/prefer-top-level-await -- not available in service workers
 run(showIdleIcon())
