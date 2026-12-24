@@ -1,45 +1,25 @@
 import type {StatsMessage} from './protocol.ts'
-import type {Settings} from './settings.ts'
 
-import {helloEvent, normalizeStats, settingsEvent, statsEvent} from './protocol.ts'
-import {defaultSettings, readSettings} from './settings.ts'
+import {helloEvent, normalizeStats, parseDetail, settingsEvent, statsEvent} from './protocol.ts'
+import {readSettings} from './settings.ts'
 
-let settings: Settings = defaultSettings
 const darkScheme = matchMedia('(prefers-color-scheme: dark)')
-function postSettings() {
-  globalThis.dispatchEvent(new CustomEvent(settingsEvent, {detail: JSON.stringify(settings)}))
+const postSettings = () => {
+  readSettings().then(settings => {
+    dispatchEvent(new CustomEvent(settingsEvent, {detail: JSON.stringify(settings)}))
+  }).catch(console.error)
 }
-async function loadSettings() {
-  settings = await readSettings()
-  postSettings()
-}
-function forwardStats(event: Event) {
-  const detail: unknown = (event as CustomEvent).detail
-  if (typeof detail !== 'string') {
-    return
-  }
-  let stats: unknown
-  try {
-    stats = JSON.parse(detail)
-  } catch {
-    return
-  }
+const forwardStats = async (event: Event) => {
   const message: StatsMessage = {
-    type: 'stats',
-    dark: darkScheme.matches,
-    stats: normalizeStats(stats),
+    isDark: darkScheme.matches,
+    stats: normalizeStats(parseDetail(event)),
   }
-  try {
-    chrome.runtime.sendMessage(message).catch(() => {})
-  } catch {
-    // the extension got reloaded and this script is orphaned
-  }
+  await chrome.runtime.sendMessage(message)
 }
-globalThis.addEventListener(helloEvent, postSettings)
-globalThis.addEventListener(statsEvent, forwardStats)
-chrome.storage.onChanged.addListener((_changes, area) => {
-  if (area === 'sync') {
-    void loadSettings()
-  }
+addEventListener(helloEvent, postSettings)
+addEventListener(statsEvent, event => {
+  // This script stays behind without a connection when the extension gets reloaded.
+  forwardStats(event).catch(() => {})
 })
-void loadSettings()
+chrome.storage.sync.onChanged.addListener(postSettings)
+postSettings()

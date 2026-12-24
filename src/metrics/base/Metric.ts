@@ -1,4 +1,4 @@
-import type {FrameStats} from '../../rollingFrameCounter.ts'
+import type {FrameStats} from '../../FrameCounter.ts'
 import type {MetricId} from '../../settings.ts'
 
 export abstract class Metric {

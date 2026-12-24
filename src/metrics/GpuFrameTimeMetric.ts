@@ -1,4 +1,4 @@
-import type {FrameStats} from '../rollingFrameCounter.ts'
+import type {FrameStats} from '../FrameCounter.ts'
 
 import {FrameTimeMetric} from './FrameTimeMetric.ts'
 

@@ -18,14 +18,13 @@ export const defaultSettings: Settings = {
   metric: 'fps',
 }
 
-const metricIds = new Set<unknown>(['fps', 'fps95', 'ms', 'gpu'] satisfies Array<MetricId>)
-
+const pick = <T extends string>(value: unknown, allowed: ReadonlyArray<T>, fallback: T) => allowed.find(item => item === value) ?? fallback
 export const normalizeSettings = (value?: unknown): Settings => {
-  const input = typeof value === 'object' && value !== null ? value as Partial<Record<keyof Settings, unknown>> : {}
+  const {display, metric} = (value ?? {}) as Partial<Record<keyof Settings, unknown>>
   return {
-    display: typeof input.display === 'string' && Object.hasOwn(displayModes, input.display) ? input.display as DisplayMode : defaultSettings.display,
-    metric: metricIds.has(input.metric) ? input.metric as MetricId : defaultSettings.metric,
+    display: pick(display, Object.keys(displayModes) as Array<DisplayMode>, defaultSettings.display),
+    metric: pick(metric, ['fps', 'fps95', 'ms', 'gpu'], defaultSettings.metric),
   }
 }
 
-export const readSettings = async () => normalizeSettings(await chrome.storage.sync.get(Object.keys(defaultSettings)))
+export const readSettings = async () => normalizeSettings(await chrome.storage.sync.get())

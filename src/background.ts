@@ -1,59 +1,61 @@
-import type {Metric} from './metrics/index.ts'
+import type {FrameStats} from './FrameCounter.ts'
 import type {StatsMessage} from './protocol.ts'
-import type {FrameStats} from './rollingFrameCounter.ts'
-import type {Settings} from './settings.ts'
 
 import {getMetric, metrics} from './metrics/index.ts'
 import {drawPixelText} from './pixelFont.ts'
-import {normalizeStats} from './protocol.ts'
 import {defaultSettings, readSettings} from './settings.ts'
 
-interface FrameEntry {
-  at: number
-  stats: FrameStats
-}
-const STALE_MS = 1500
-const ICON_SIZES = [16, 32] as const
-const defaultTitle = chrome.runtime.getManifest().action?.default_title ?? chrome.runtime.getManifest().name
-const frameEntries = new Map<number, Map<number, FrameEntry>>
-const renderedKeys = new Map<number, string>
-const resetTimers = new Map<number, ReturnType<typeof setTimeout>>
-let settings: Settings = defaultSettings
-// the service worker cannot query prefers-color-scheme itself, so the bridge reports it
-let darkTheme = true
-const settingsLoaded = loadSettings()
-async function loadSettings() {
-  settings = await readSettings()
-}
-// [on dark toolbar, on light toolbar]
+/** how long stats of a frame count without an update */
+const lifetime = 1500
+/** [on dark toolbars, on light toolbars] */
 const palette = {
   good: ['#4ade80', '#15803d'],
   okay: ['#fbbf24', '#b45309'],
   bad: ['#f87171', '#b91c1c'],
   idle: ['#bdc1c6', '#5f6368'],
 } as const
-function levelFor(metric: Metric, stats: FrameStats) {
-  const fps = metric.getFpsEquivalent(stats) ?? 0
+type Level = keyof typeof palette
+interface Report {
+  at: number
+  stats: FrameStats
+}
+/** readable on both, for the time before any page has reported the theme */
+const neutralGray = '#9aa0a6'
+const {action, name} = chrome.runtime.getManifest() as chrome.runtime.ManifestV3
+const defaultTitle = action?.default_title ?? name
+/** the latest stats by tab and frame */
+const reports = new Map<number, Map<number, Report>>
+/** what each tab currently shows, so an unchanged icon isn’t set again */
+const shown = new Map<number, string>
+const expiryTimers = new Map<number, ReturnType<typeof setTimeout>>
+const icons = new Map<string, Record<string, ImageData>>
+let settings = defaultSettings
+/** Service workers can’t query the color scheme, so pages report it. */
+let isDark = true
+const loadSettings = async () => {
+  settings = await readSettings()
+}
+const ready = loadSettings()
+const run = (work: Promise<unknown>) => {
+  work.catch(console.error)
+}
+const levelOf = (fps: number): Level => {
   if (fps >= 55) {
     return 'good'
   }
   if (fps >= 30) {
     return 'okay'
   }
-  if (fps > 0) {
-    return 'bad'
-  }
-  return 'idle'
+  return fps > 0 ? 'bad' : 'idle'
 }
-const textColor = (level: keyof typeof palette) => palette[level][darkTheme ? 0 : 1]
-// icons are written straight into a pixel buffer: any OffscreenCanvas use in the service worker can block it while the GPU process is busy, for example with the very game being measured
+/** Writes straight into a pixel buffer. Any use of OffscreenCanvas in here can block while the GPU process is busy, for example with the very game being measured. */
 function drawIcon(text: string, color: string, size: number) {
   const image = new ImageData(size, size)
-  const rgb = [1, 3, 5].map(offset => Number.parseInt(color.slice(offset, offset + 2), 16))
+  const pixel = [...Uint8Array.fromHex(color.slice(1)), 255]
   const fillRect = (left: number, top: number, width: number, height: number) => {
     for (let y = top; y < top + height; y++) {
       for (let x = left; x < left + width; x++) {
-        image.data.set([...rgb, 255], (y * size + x) * 4)
+        image.data.set(pixel, (y * size + x) * 4)
       }
     }
   }
@@ -62,188 +64,113 @@ function drawIcon(text: string, color: string, size: number) {
   }
   return image
 }
-const iconCache = new Map<string, Record<string, ImageData>>
-function drawIconSet(text: string, color: string) {
+function iconOf(text: string, color: string) {
   const key = `${text}|${color}`
-  const cached = iconCache.get(key)
-  if (cached) {
-    return cached
+  const icon = icons.get(key) ?? {
+    16: drawIcon(text, color, 16),
+    32: drawIcon(text, color, 32),
   }
-  const iconSet = Object.fromEntries(ICON_SIZES.map(size => [size, drawIcon(text, color, size)]))
-  if (iconCache.size >= 512) {
-    iconCache.clear()
+  if (icons.size >= 512) {
+    icons.clear()
   }
-  iconCache.set(key, iconSet)
-  return iconSet
+  icons.set(key, icon)
+  return icon
 }
-// readable on both toolbar themes, used before any page reported the theme
-const neutralGray = '#9aa0a6'
-const idleIconFor = (color = neutralGray) => drawIconSet(getMetric(settings.metric).idleLabel, color)
-function describe(stats: FrameStats) {
-  return Object.values(metrics).map(metric => metric.formatLabel(stats)).join(' · ')
+/** the stats of the busiest frame in a tab */
+function busiestStats(tabId: number) {
+  const recent = [...reports.get(tabId)?.values() ?? []].filter(({at}) => Date.now() - at <= lifetime)
+  return recent.toSorted((a, b) => b.stats.fps - a.stats.fps).at(0)?.stats
 }
-function bestStats(tabId: number) {
-  const frames = frameEntries.get(tabId)
-  if (!frames) {
-    return
+function appearanceOf(stats?: FrameStats) {
+  const metric = getMetric(settings.metric)
+  const level = stats ? levelOf(metric.getFpsEquivalent(stats) ?? 0) : 'idle'
+  const isOnIcon = settings.display === 'icon'
+  const [darkColor, lightColor] = palette[isOnIcon ? level : 'idle']
+  return {
+    badge: stats && !isOnIcon ? metric.format(stats) : '',
+    badgeColor: palette[level][1],
+    iconColor: isDark ? darkColor : lightColor,
+    iconText: stats && isOnIcon ? metric.formatCompact(stats) : metric.idleLabel,
   }
-  const now = Date.now()
-  let best: FrameStats | undefined
-  for (const [frameId, entry] of frames) {
-    if (now - entry.at > STALE_MS) {
-      frames.delete(frameId)
-      continue
-    }
-    if (!best || entry.stats.fps > best.fps) {
-      best = entry.stats
-    }
-  }
-  if (frames.size === 0) {
-    frameEntries.delete(tabId)
-  }
-  return best
 }
 async function render(tabId: number) {
-  const stats = settings.display === 'overlay' ? undefined : bestStats(tabId)
-  let key = `idle|${settings.metric}|${darkTheme}`
-  let text = ''
-  let level: keyof typeof palette = 'idle'
-  let metric: Metric | undefined
-  if (stats) {
-    metric = getMetric(settings.metric)
-    text = settings.display === 'icon' ? metric.formatCompact(stats) : metric.format(stats)
-    level = levelFor(metric, stats)
-    key = `${settings.display}|${text}|${level}|${darkTheme}`
-  }
-  if (renderedKeys.get(tabId) === key) {
+  const stats = settings.display === 'overlay' ? undefined : busiestStats(tabId)
+  const {badge, badgeColor, iconColor, iconText} = appearanceOf(stats)
+  const key = [badge, badgeColor, iconColor, iconText].join('|')
+  if (shown.get(tabId) === key) {
     return
   }
-  renderedKeys.set(tabId, key)
+  shown.set(tabId, key)
+  const labels = stats ? Object.values(metrics).map(metric => metric.formatLabel(stats)) : []
   try {
-    if (!stats || !metric) {
-      await Promise.all([
-        chrome.action.setIcon({
-          tabId,
-          imageData: idleIconFor(textColor('idle')),
-        }),
-        chrome.action.setBadgeText({
-          tabId,
-          text: '',
-        }),
-        chrome.action.setTitle({
-          tabId,
-          title: defaultTitle,
-        }),
-      ])
-      return
-    }
-    const title = `${defaultTitle}\n${describe(stats)}`
-    if (settings.display === 'icon') {
-      await Promise.all([
-        chrome.action.setIcon({
-          tabId,
-          imageData: drawIconSet(text, textColor(level)),
-        }),
-        chrome.action.setBadgeText({
-          tabId,
-          text: '',
-        }),
-        chrome.action.setTitle({
-          tabId,
-          title,
-        }),
-      ])
-      return
-    }
     await Promise.all([
       chrome.action.setIcon({
         tabId,
-        imageData: idleIconFor(textColor('idle')),
+        imageData: iconOf(iconText, iconColor),
       }),
       chrome.action.setBadgeText({
         tabId,
-        text,
+        text: badge,
       }),
       chrome.action.setBadgeBackgroundColor({
         tabId,
-        color: palette[level][1],
+        color: badgeColor,
       }),
       chrome.action.setBadgeTextColor({
         tabId,
-        color: '#fff',
+        color: '#ffffff',
       }),
       chrome.action.setTitle({
         tabId,
-        title,
+        title: labels.length ? `${defaultTitle}\n${labels.join(' · ')}` : defaultTitle,
       }),
     ])
   } catch {
-    // the tab is gone
-    renderedKeys.delete(tabId)
+    // The tab is gone.
+    shown.delete(tabId)
   }
 }
-function scheduleReset(tabId: number) {
-  clearTimeout(resetTimers.get(tabId))
-  resetTimers.set(tabId, setTimeout(() => {
-    resetTimers.delete(tabId)
-    void render(tabId)
-  }, STALE_MS + 50))
-}
-async function handleStats(message: StatsMessage, sender: chrome.runtime.MessageSender) {
-  const tabId = sender.tab?.id
+async function handleStats(message: StatsMessage, {frameId = 0, tab}: chrome.runtime.MessageSender) {
+  const tabId = tab?.id
   if (tabId === undefined) {
     return
   }
-  await settingsLoaded
-  if (typeof message.dark === 'boolean') {
-    darkTheme = message.dark
-  }
-  const frameId = sender.frameId ?? 0
-  const stats = normalizeStats(message.stats)
-  let frames = frameEntries.get(tabId)
-  if (stats) {
-    if (!frames) {
-      frames = new Map
-      frameEntries.set(tabId, frames)
-    }
+  await ready
+  isDark = message.isDark
+  const frames = reports.get(tabId) ?? new Map<number, Report>
+  reports.set(tabId, frames)
+  if (message.stats) {
     frames.set(frameId, {
       at: Date.now(),
-      stats,
+      stats: message.stats,
     })
   } else {
-    frames?.delete(frameId)
+    frames.delete(frameId)
   }
+  clearTimeout(expiryTimers.get(tabId))
+  expiryTimers.set(tabId, setTimeout(() => run(render(tabId)), lifetime + 50))
   await render(tabId)
-  scheduleReset(tabId)
 }
-const setIdleIcon = async () => {
-  await settingsLoaded
-  await chrome.action.setIcon({imageData: idleIconFor()}).catch(() => {})
+async function showIdleIcon() {
+  await ready
+  await chrome.action.setIcon({imageData: iconOf(getMetric(settings.metric).idleLabel, neutralGray)})
 }
-setIdleIcon()
-chrome.runtime.onStartup.addListener(setIdleIcon)
-chrome.runtime.onMessage.addListener((message: unknown, sender) => {
-  if (typeof message === 'object' && message !== null && (message as {type?: unknown}).type === 'stats') {
-    void handleStats(message as StatsMessage, sender)
-  }
-})
-chrome.action.onClicked.addListener(() => {
-  void chrome.runtime.openOptionsPage()
-})
+async function applySettings() {
+  await loadSettings()
+  const tabIds = shown.keys().toArray()
+  shown.clear()
+  await showIdleIcon()
+  await Promise.all(tabIds.map(render))
+}
+chrome.runtime.onStartup.addListener(() => run(showIdleIcon()))
+chrome.runtime.onMessage.addListener((message: StatsMessage, sender) => run(handleStats(message, sender)))
+chrome.action.onClicked.addListener(() => run(chrome.runtime.openOptionsPage()))
+chrome.storage.sync.onChanged.addListener(() => run(applySettings()))
 chrome.tabs.onRemoved.addListener(tabId => {
-  frameEntries.delete(tabId)
-  renderedKeys.delete(tabId)
-  clearTimeout(resetTimers.get(tabId))
-  resetTimers.delete(tabId)
+  reports.delete(tabId)
+  shown.delete(tabId)
+  clearTimeout(expiryTimers.get(tabId))
+  expiryTimers.delete(tabId)
 })
-chrome.storage.onChanged.addListener((_changes, area) => {
-  if (area !== 'sync') {
-    return
-  }
-  void loadSettings().then(async () => {
-    const tabIds = new Set([...renderedKeys.keys(), ...frameEntries.keys()])
-    renderedKeys.clear()
-    await setIdleIcon()
-    await Promise.all([...tabIds].map(tabId => render(tabId)))
-  })
-})
+// eslint-disable-next-line unicorn/prefer-top-level-await -- not available in service workers
+run(showIdleIcon())

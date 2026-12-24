@@ -1,5 +1,5 @@
-// hand-drawn 9 px tall glyphs for the 16 px toolbar icon, where antialiased vector text turns to mush
-const glyphRows: Record<string, Array<string>> = {
+/** hand-drawn 9 px tall glyphs for the 16 px toolbar icon, where antialiased vector text turns to mush */
+const glyphs: Partial<Record<string, Array<string>>> = {
   0: ['.##.', '#..#', '#..#', '#..#', '#..#', '#..#', '#..#', '#..#', '.##.'],
   1: ['..#.', '.##.', '#.#.', '..#.', '..#.', '..#.', '..#.', '..#.', '.###'],
   2: ['.##.', '#..#', '...#', '...#', '..#.', '.#..', '#...', '#...', '####'],
@@ -21,29 +21,27 @@ const glyphRows: Record<string, Array<string>> = {
   S: ['.##.', '#..#', '#...', '#...', '.##.', '...#', '...#', '#..#', '.##.'],
 }
 const glyphHeight = 9
-const measure = (text: string, gap: number) => [...text].reduce((width, character, index) => width + glyphRows[character][0].length + (index > 0 ? gap : 0), 0)
+const widthOf = (text: ReadonlyArray<Array<string>>, gap: number) => text.reduce((width, [row]) => width + row.length + gap, -gap)
 
-// returns false if the text cannot be drawn pixel-perfect into the given square
+/** draws text as large as it fits into a square without breaking the pixel grid, and returns false if it can’t */
 export const drawPixelText = (fillRect: (x: number, y: number, width: number, height: number) => void, text: string, size: number) => {
-  if ([...text].some(character => !Object.hasOwn(glyphRows, character))) {
+  const letters = Array.from(text, character => glyphs[character] ?? [])
+  if (letters.some(rows => !rows.length)) {
     return false
   }
   const maxExtent = size - 2
-  const gap = measure(text, 2) <= maxExtent ? 2 : 1
-  const width = measure(text, gap)
+  const gap = widthOf(letters, 2) <= maxExtent ? 2 : 1
+  const width = widthOf(letters, gap)
   const scale = Math.floor(Math.min(maxExtent / width, maxExtent / glyphHeight))
   if (scale < 1) {
     return false
   }
   let x = Math.floor((size - width * scale) / 2)
   const y = Math.floor((size - glyphHeight * scale) / 2)
-  for (const character of text) {
-    const rows = glyphRows[character]
+  for (const rows of letters) {
     for (const [rowIndex, row] of rows.entries()) {
-      for (const [column, pixel] of [...row].entries()) {
-        if (pixel === '#') {
-          fillRect(x + column * scale, y + rowIndex * scale, scale, scale)
-        }
+      for (const {index} of row.matchAll(/#/g)) {
+        fillRect(x + index * scale, y + rowIndex * scale, scale, scale)
       }
     }
     x += (rows[0].length + gap) * scale

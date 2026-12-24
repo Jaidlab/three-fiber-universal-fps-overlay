@@ -1,6 +1,6 @@
 # three-fiber-universal-fps-overlay
 
-A Manifest V3 Chrome extension that shows the actual render rate of foreign WebGL and WebGPU canvases, including Three.js and React Three Fiber scenes you do not control.
+A browser extension that shows the actual render rate of WebGL and WebGPU canvases on any page, including Three.js and React Three Fiber scenes you do not control.
 
 It does not use React, Three.js, R3F hooks, or page source access. The extension instruments browser rendering entry points at `document_start` and counts at most one render per canvas per browser animation frame.
 
@@ -11,7 +11,7 @@ bun install
 bun run build
 ```
 
-Then open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select the generated `dist` directory. Reload pages that were already open.
+Then open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select the generated `dist` directory. Reload pages that were already open. Requires Chromium 140.
 
 Because the extension deliberately matches `<all_urls>`, Chrome grants it site access on pages where content scripts are allowed. Chrome-internal pages such as `chrome://` cannot be instrumented by ordinary extensions.
 
@@ -54,11 +54,13 @@ Multiple WebGL draw calls from a single Three.js render are collapsed into one c
 
 ## Architecture
 
-The instrumentation is a static MV3 content script in the page's `MAIN` JavaScript world at `document_start`. Running in the page world is necessary because patching WebGL methods in Chrome's isolated extension world would not affect the methods used by the site's renderer.
+- `src/content.ts` runs in the page’s own world at `document_start`, because patches from an extension’s isolated world would not reach the page’s renderer. `src/instrumentPage.ts` patches the rendering APIs, `src/PageMonitor.ts` measures all canvases and shows or reports the results.
+- `src/CanvasOverlay.ts` is the label on a canvas. It lives in a closed shadow root and ignores the pointer. Since it gets the canvas directly, canvases in closed shadow roots work as well.
+- `src/bridge.ts` runs in the isolated world. It passes the settings from `chrome.storage.sync` to the page and stats to the service worker, four times per second.
+- `src/background.ts` draws the toolbar icon pixel by pixel. Any use of `OffscreenCanvas` in there can block while the GPU process is busy, for example with the very game being measured.
+- `src/metrics/` holds one class per metric.
 
-Keeping the overlay manager in the same page-world script also lets the instrumentation retain direct references to canvases inside closed shadow roots. The visual label itself lives in a closed shadow root, uses `pointer-events: none`, and is positioned from the canvas's viewport rectangle.
-
-A small bridge content script in the isolated world relays settings from `chrome.storage.sync` into the page world and forwards per-frame stats (4× per second) to the service worker, which draws the toolbar icon with `OffscreenCanvas`. The only permission is `storage`. There is no remote code and there are no network requests.
+The only permission is `storage`. There is no remote code and there are no network requests.
 
 ## Development
 
