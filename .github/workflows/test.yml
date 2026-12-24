@@ -5,10 +5,10 @@ on:
   pull_request:
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
     - name: checkout
-      uses: actions/checkout@v6.0.2
+      uses: actions/checkout@v7.0.1
     - name: setupBun
       uses: oven-sh/setup-bun@v2.2.0
     - name: install

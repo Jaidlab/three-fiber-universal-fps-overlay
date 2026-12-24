@@ -1,9 +1,17 @@
 {
   "extends": "./node_modules/tsconfig-jaid-bun/base.json",
   "compilerOptions": {
-    "lib": ["ESNext", "DOM"],
-    "types": ["bun-types", "chrome"],
-    "noEmit": true
-  },
-  "include": ["src", "script", "test", "eslint.config.ts"]
+    "lib": [
+      "esnext",
+      "dom",
+      "dom.iterable"
+    ],
+    "types": [
+      "bun",
+      "chrome"
+    ],
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
+  }
 }

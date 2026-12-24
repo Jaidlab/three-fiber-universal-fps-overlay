@@ -6,10 +6,10 @@ on:
   workflow_dispatch:
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
     - name: checkout
-      uses: actions/checkout@v6.0.2
+      uses: actions/checkout@v7.0.1
     - name: setupBun
       uses: oven-sh/setup-bun@v2.2.0
     - name: install
@@ -21,7 +21,7 @@ jobs:
         cd dist
         zip -r ../three-fiber-universal-fps-overlay.zip .
     - name: uploadArtifact
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7.0.2
       with:
         name: three-fiber-universal-fps-overlay
         path: three-fiber-universal-fps-overlay.zip
