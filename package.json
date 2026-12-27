@@ -20,6 +20,9 @@
     "test": "bun test --max-concurrency 1 ./test",
     "typecheck": "bun check --no-script"
   },
+  "overrides": {
+    "katex": "0.19.4"
+  },
   "devDependencies": {
     "eslint": "10.17.0",
     "eslint-config-jaid": "40.0.0",

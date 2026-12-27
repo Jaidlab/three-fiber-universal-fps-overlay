@@ -16,12 +16,8 @@ jobs:
       run: bun install --frozen-lockfile
     - name: build
       run: bun run build
-    - name: package
-      run: |
-        cd dist
-        zip -r ../three-fiber-universal-fps-overlay.zip .
     - name: uploadArtifact
       uses: actions/upload-artifact@v7.0.2
       with:
         name: three-fiber-universal-fps-overlay
-        path: three-fiber-universal-fps-overlay.zip
+        path: dist/
