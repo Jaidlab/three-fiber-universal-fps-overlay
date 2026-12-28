@@ -4,13 +4,16 @@ export const displayModes = {
   overlay: 'Canvas overlay',
 } as const
 
-export type DisplayMode = keyof typeof displayModes
-
-export type MetricId = 'fps95' | 'fps' | 'gpu' | 'ms'
+export const metricTitles = {
+  fps: 'FPS (frames in the last second)',
+  fps95: 'FPS95 (5% low, from 95th percentile frame time)',
+  ms: 'Frame time (ms of page work per rendered frame)',
+  gpu: 'GPU frame time (ms of GPU work per rendered frame, WebGPU only)',
+} as const
 
 export interface Settings {
-  display: DisplayMode
-  metric: MetricId
+  display: keyof typeof displayModes
+  metric: keyof typeof metricTitles
 }
 
 export const defaultSettings: Settings = {
@@ -18,13 +21,14 @@ export const defaultSettings: Settings = {
   metric: 'fps',
 }
 
-const pick = <T extends string>(value: unknown, allowed: ReadonlyArray<T>, fallback: T) => allowed.find(item => item === value) ?? fallback
+const isChoice = <T extends object>(choices: T, key: unknown): key is keyof T => typeof key === 'string' && Object.hasOwn(choices, key)
+
 export const normalizeSettings = (value?: unknown): Settings => {
   const {display, metric} = (value ?? {}) as Partial<Record<keyof Settings, unknown>>
   return {
-    display: pick(display, Object.keys(displayModes) as Array<DisplayMode>, defaultSettings.display),
-    metric: pick(metric, ['fps', 'fps95', 'ms', 'gpu'], defaultSettings.metric),
+    display: isChoice(displayModes, display) ? display : defaultSettings.display,
+    metric: isChoice(metricTitles, metric) ? metric : defaultSettings.metric,
   }
 }
 
-export const readSettings = async () => normalizeSettings(await chrome.storage.sync.get())
+export const readSettings = async () => normalizeSettings(await chrome.storage.sync.get<Settings>(defaultSettings))

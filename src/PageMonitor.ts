@@ -3,7 +3,7 @@ import type {Settings} from './settings.ts'
 
 import {CanvasOverlay} from './CanvasOverlay.ts'
 import {FrameCounter, sum} from './FrameCounter.ts'
-import {getMetric} from './metrics/index.ts'
+import {metrics} from './metrics/index.ts'
 import {now, requestFrame} from './native.ts'
 import {RollingWindow} from './RollingWindow.ts'
 import {defaultSettings} from './settings.ts'
@@ -48,7 +48,7 @@ export class PageMonitor {
       return
     }
     if (this.#settings.display === 'overlay') {
-      const metric = getMetric(this.#settings.metric)
+      const metric = metrics[this.#settings.metric]
       for (const [element, canvas] of this.#canvases) {
         canvas.overlay ??= new CanvasOverlay(element)
         canvas.overlay.show(metric.formatLabel(this.#statsOf(canvas, timestamp)))

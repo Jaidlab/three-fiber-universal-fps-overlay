@@ -1,7 +1,7 @@
 import type {FrameStats} from './FrameCounter.ts'
 import type {StatsMessage} from './protocol.ts'
 
-import {getMetric, metrics} from './metrics/index.ts'
+import {metrics} from './metrics/index.ts'
 import {drawPixelText} from './pixelFont.ts'
 import {defaultSettings, readSettings} from './settings.ts'
 
@@ -82,7 +82,7 @@ function busiestStats(tabId: number) {
   return recent.toSorted((a, b) => b.stats.fps - a.stats.fps).at(0)?.stats
 }
 function appearanceOf(stats?: FrameStats) {
-  const metric = getMetric(settings.metric)
+  const metric = metrics[settings.metric]
   const level = stats ? levelOf(metric.getFpsEquivalent(stats) ?? 0) : 'idle'
   const isOnIcon = settings.display === 'icon'
   const [darkColor, lightColor] = palette[isOnIcon ? level : 'idle']
@@ -90,7 +90,7 @@ function appearanceOf(stats?: FrameStats) {
     badge: stats && !isOnIcon ? metric.format(stats) : '',
     badgeColor: palette[level][1],
     iconColor: isDark ? darkColor : lightColor,
-    iconText: stats && isOnIcon ? metric.formatCompact(stats) : metric.idleLabel,
+    iconText: stats && isOnIcon ? metric.format(stats) : metric.idleLabel,
   }
 }
 async function render(tabId: number) {
@@ -153,7 +153,7 @@ async function handleStats(message: StatsMessage, {frameId = 0, tab}: chrome.run
 }
 async function showIdleIcon() {
   await ready
-  await chrome.action.setIcon({imageData: iconOf(getMetric(settings.metric).idleLabel, neutralGray)})
+  await chrome.action.setIcon({imageData: iconOf(metrics[settings.metric].idleLabel, neutralGray)})
 }
 async function applySettings() {
   await loadSettings()

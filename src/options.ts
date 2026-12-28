@@ -1,5 +1,4 @@
-import {metrics} from './metrics/index.ts'
-import {displayModes, normalizeSettings, readSettings} from './settings.ts'
+import {displayModes, metricTitles, normalizeSettings, readSettings} from './settings.ts'
 
 const displaySelect = document.querySelector<HTMLSelectElement>('#display')!
 const metricSelect = document.querySelector<HTMLSelectElement>('#metric')!
@@ -9,7 +8,7 @@ const fill = (select: HTMLSelectElement, titles: Record<string, string>, selecte
 const load = async () => {
   const {display, metric} = await readSettings()
   fill(displaySelect, displayModes, display)
-  fill(metricSelect, Object.fromEntries(Object.values(metrics).map(({id, title}) => [id, title])), metric)
+  fill(metricSelect, metricTitles, metric)
 }
 const save = () => {
   const settings = normalizeSettings({
