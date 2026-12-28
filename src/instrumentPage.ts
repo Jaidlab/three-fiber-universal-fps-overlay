@@ -4,7 +4,6 @@ import type {Method} from './wrapMethod.ts'
 import {apply, now} from './native.ts'
 import {wrapMethod} from './wrapMethod.ts'
 
-/** everything that renders, in WebGL 1 or 2 */
 const webglMethods = [
   'blitFramebuffer',
   'clear',
@@ -18,7 +17,6 @@ const webglMethods = [
   'drawElementsInstanced',
   'drawRangeElements',
 ]
-/** the same for ANGLE_instanced_arrays and WEBGL_multi_draw */
 const extensionMethods = [
   'drawArraysInstancedANGLE',
   'drawElementsInstancedANGLE',
@@ -27,18 +25,15 @@ const extensionMethods = [
   'multiDrawElementsInstancedWEBGL',
   'multiDrawElementsWEBGL',
 ]
-/** makes a wrapper that calls the original and passes its owner and result on */
 const observe = (after: (owner: unknown, result: unknown) => void) => (original: Method): Method => function (...args) {
   const result = apply(original, this, args)
   after(this, result)
   return result
 }
 
-/** hooks into the browser’s rendering APIs, which any renderer has to go through */
 export function instrumentPage(monitor: PageMonitor) {
   const markContext = (context: unknown) => {
     const {canvas} = context as {canvas: unknown}
-    // Canvases without an element have no place on the page.
     if (canvas instanceof HTMLCanvasElement) {
       monitor.markRender(canvas)
     }
@@ -65,11 +60,11 @@ export function instrumentPage(monitor: PageMonitor) {
     })
     return apply(original, this, [measured])
   })
-  // WebGPU is missing on insecure pages.
+  // WebGPU is only exposed in secure contexts.
   if (typeof GPUCanvasContext === 'undefined') {
     return
   }
-  // Every frame of a WebGPU canvas starts with asking for the texture to render to.
+  // A queue submission need not target a canvas, so count texture acquisition instead.
   wrapMethod(GPUCanvasContext.prototype, 'getCurrentTexture', observe(markContext))
   const lastDoneAt = new WeakMap<GPUQueue, number>
   wrapMethod(GPUQueue.prototype, 'submit', original => function (...args) {
@@ -78,12 +73,12 @@ export function instrumentPage(monitor: PageMonitor) {
     const queue = this as GPUQueue
     const measure = () => {
       const doneAt = now()
-      // Work waits for everything submitted to its queue before.
+      // Overlapping waits on the same queue must not count earlier work twice.
       const startedAt = Math.max(submittedAt, lastDoneAt.get(queue) ?? submittedAt)
       lastDoneAt.set(queue, doneAt)
       monitor.addGpuWork(doneAt, doneAt - startedAt)
     }
-    // A lost device rejects.
+    // Device loss rejects the completion promise.
     queue.onSubmittedWorkDone().then(measure).catch(() => {})
     return result
   })

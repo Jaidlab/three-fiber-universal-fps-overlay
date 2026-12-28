@@ -1,5 +1,8 @@
 {
   "extends": "./node_modules/tsconfig-jaid-bun/base.json",
+  "files": [
+    "extension/manifest.json"
+  ],
   "compilerOptions": {
     "lib": [
       "esnext",

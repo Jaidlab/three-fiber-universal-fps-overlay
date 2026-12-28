@@ -1,66 +1,51 @@
 # three-fiber-universal-fps-overlay
 
-A browser extension that shows the actual render rate of WebGL and WebGPU canvases on any page, including Three.js and React Three Fiber scenes you do not control.
+A Chromium extension that shows the actual render rate of WebGL and WebGPU canvases on any page, including Three.js and React Three Fiber scenes you don’t control.
 
-It does not use React, Three.js, R3F hooks, or page source access. The extension instruments browser rendering entry points at `document_start` and counts at most one render per canvas per browser animation frame.
+It instruments browser rendering APIs at `document_start`. It doesn’t need React, Three.js, R3F hooks or access to the page’s source code.
 
 ## Install locally
 
+Requires Chromium 159 or later.
+
 ```sh
-bun install
+bun install --frozen-lockfile
 bun run build
 ```
 
-Then open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select the generated `dist` directory. Reload pages that were already open. Requires Chromium 159 or later.
+Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select `dist`. Reload any pages that were already open. After rebuilding, reload the extension before refreshing the page.
 
-Because the extension deliberately matches `<all_urls>`, Chrome grants it site access on pages where content scripts are allowed. Chrome-internal pages such as `chrome://` cannot be instrumented by ordinary extensions.
+The extension matches `<all_urls>` so it can instrument any page where Chrome allows content scripts. It requests only the `storage` permission, loads no remote code and makes no network requests.
 
 ## Display and metrics
 
-By default the toolbar icon shows the number for the busiest canvas of the current tab (any frame), color-coded green (≥ 55 FPS), amber (≥ 30 FPS) or red. Hovering the icon lists all metrics. Clicking the icon opens the options, where you can choose:
+Click the toolbar icon to choose a display and metric. The toolbar icon (default) and badge show the canvas with the highest FPS across all frames of the tab. Hover over the icon to see all four metrics. In overlay mode, each canvas gets its own label instead.
 
-- **Display:** toolbar icon (default), toolbar badge or the previous in-canvas overlay
-- **Metric:**
-  - `fps`: frames rendered in the last second
-  - `fps95`: “5% low” FPS, derived from the 95th percentile frame time of the last second (95% of frames were at least this fast)
-  - `ms`: average main-thread work per rendered frame over the last second, measured as the time spent inside the page’s `requestAnimationFrame` callbacks (game logic plus render command submission). Unlike the frame interval, it doesn’t snap to 16.7 ms under vsync. GPU execution time is not included, see `gpu`.
-  - `gpu`: GPU frame time in milliseconds per rendered frame (WebGPU only). Every `GPUQueue.submit()` is timed until `onSubmittedWorkDone()` resolves, minus the time it waited behind earlier work on the same queue. It’s an approximation without timestamp queries, but it tracks a GPU-bound frame closely (e.g. 15 FPS ↔ 63 ms).
+- `fps`: number of browser frames in the last second in which the canvas rendered. Multiple WebGL draw calls in a single frame count once. A scene doing 200 draw calls at 60 Hz reports about 60 FPS, not 12 000 FPS. An R3F scene using `frameloop="demand"` falls to 0 FPS when idle.
+- `fps95`: “5% low” FPS, derived from the 95th percentile of the intervals between renders in the last second. This highlights stutters that the frame count can hide.
+- `ms`: average time spent in the page’s `requestAnimationFrame` callbacks on frames where the canvas rendered inside a callback. This includes game logic and render command submission, not GPU execution. Unlike the frame interval, it doesn’t snap to 16.7 ms under vsync.
+- `gpu`: estimated WebGPU work per rendered frame in milliseconds. Each `GPUQueue.submit()` is timed until `onSubmittedWorkDone()` resolves, excluding time spent waiting for earlier submissions on the same queue. This doesn’t require timestamp queries.
 
-## What the number means
+Toolbar colors indicate throughput: green at ≥ 55 FPS, amber at ≥ 30 FPS, red below that and gray when idle. For time metrics, the color reflects the frame rate the measured workload would allow. A dash means the measurement is unavailable.
 
-The FPS metric is a rolling one-second count of browser frames in which the canvas performed rendering work.
+## Coverage and limits
 
-This is intentionally different from a generic `requestAnimationFrame` counter. For example, an R3F scene using `frameloop="demand"` falls to `0 FPS` when it is idle instead of continuing to report the monitor refresh rate.
+- WebGL 1 and 2, including Three.js `WebGLRenderer`, ANGLE instanced drawing and `WEBGL_multi_draw`
+- WebGPU rendering via `GPUCanvasContext.getCurrentTexture()`, including Three.js `WebGPURenderer` when it uses that path
+- Multiple canvases, including canvases in open or closed shadow roots
+- Matching cross-origin iframes and related `about:`, `data:`, `blob:` and `filesystem:` frames where Chrome permits injection
 
-Multiple WebGL draw calls from a single Three.js render are collapsed into one canvas frame. A scene doing 200 draw calls at 60 Hz therefore reports about `60 FPS`, not `12000 FPS`.
+FPS measures rendering activity, not presentation latency or dropped compositor frames. CPU and GPU timings are shared within a document: callbacks and WebGPU queues aren’t tied to individual canvases. In particular, unrelated GPU work can affect the estimate.
 
-## Coverage
-
-- WebGL 1 and WebGL 2
-- Three.js / React Three Fiber `WebGLRenderer`
-- WebGPU canvas presentation via `GPUCanvasContext.getCurrentTexture()`, including Three.js `WebGPURenderer` where that path is used
-- ANGLE instanced drawing
-- `WEBGL_multi_draw`
-- Multiple canvases on one page
-- Canvases inside open or closed shadow roots
-- Matching cross-origin iframes and related `about:`, `data:`, `blob:`, and `filesystem:` frames where Chrome permits content-script injection
-
-## Known limits
-
-- WebGL/WebGPU work performed inside a Worker through `OffscreenCanvas` runs in a separate JavaScript realm and is not visible to this content script.
-- The number measures render activity, not GPU completion time, presentation latency, or dropped compositor frames.
-- A hostile page can deliberately replace browser prototypes after the extension patches them. Normal application code does not do this.
-- Browser UI and restricted pages cannot be instrumented.
+Work performed inside a worker through `OffscreenCanvas` runs in a separate JavaScript realm and isn’t visible to the content script. Chrome’s own UI and restricted pages can’t be instrumented. A page can also replace the patched browser methods.
 
 ## Architecture
 
-- `src/content.ts` runs in the page’s own world at `document_start`, because patches from an extension’s isolated world would not reach the page’s renderer. `src/instrumentPage.ts` patches the rendering APIs, `src/PageMonitor.ts` measures all canvases and shows or reports the results.
-- `src/CanvasOverlay.ts` is the label on a canvas. It lives in a closed shadow root and ignores the pointer. Since it gets the canvas directly, canvases in closed shadow roots work as well.
-- `src/bridge.ts` runs in the isolated world. It passes the settings from `chrome.storage.sync` to the page and stats to the service worker, four times per second.
-- `src/background.ts` draws the toolbar icon pixel by pixel. Any use of `OffscreenCanvas` in there can block while the GPU process is busy, for example with the very game being measured.
-- `src/metrics/` holds one class per metric.
-
-The only permission is `storage`. There is no remote code and there are no network requests.
+- `src/content.ts` runs in the page’s own world because patches from an extension’s isolated world wouldn’t reach the renderer. `src/instrumentPage.ts` wraps the rendering APIs and `src/PageMonitor.ts` tracks canvases.
+- `src/CanvasOverlay.ts` draws a label in a closed shadow root that ignores pointer events. It gets the canvas directly, so it doesn’t need to search the DOM.
+- `src/bridge.ts` runs in the isolated world. It passes settings from `chrome.storage.sync` to the page and forwards toolbar reports to the service worker up to four times per second.
+- `src/background.ts` selects the busiest frame, expires stale reports and draws the toolbar icon pixel by pixel. Using `OffscreenCanvas` here can block the service worker when the page saturates the GPU.
+- `src/metrics/` holds one class per metric. `src/settings.ts` defines the options and their defaults.
 
 ## Development
 
@@ -68,4 +53,4 @@ The only permission is `storage`. There is no remote code and there are no netwo
 bun run check
 ```
 
-That runs ESLint, TypeScript, tests, and the extension build.
+This runs ESLint, TypeScript, tests and the extension build.

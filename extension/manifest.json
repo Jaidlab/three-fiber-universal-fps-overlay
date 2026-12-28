@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Three Fiber Universal FPS Overlay",
-  "description": "Displays actual render FPS of WebGL and WebGPU canvases on arbitrary pages, including React Three Fiber, in the toolbar icon or over the canvas.",
+  "description": "Shows WebGL and WebGPU render rates and frame times in the toolbar or on each canvas, including React Three Fiber scenes.",
   "minimum_chrome_version": "159",
   "permissions": ["storage"],
   "background": {
@@ -20,7 +20,6 @@
       "js": ["content.js"],
       "run_at": "document_start",
       "all_frames": true,
-      "match_about_blank": true,
       "match_origin_as_fallback": true,
       "world": "MAIN"
     },
@@ -29,7 +28,6 @@
       "js": ["bridge.js"],
       "run_at": "document_start",
       "all_frames": true,
-      "match_about_blank": true,
       "match_origin_as_fallback": true
     }
   ]

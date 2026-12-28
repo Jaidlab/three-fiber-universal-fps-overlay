@@ -2,7 +2,7 @@ export type Method = (this: unknown, ...args: Array<unknown>) => unknown
 
 const wrappedMark = Symbol.for('three-fiber-universal-fps-overlay.wrapped')
 
-/** replaces a method, unless it doesn’t exist or a previous injection into the same document has done it already */
+// Repeated getExtension() calls can return the same object.
 export function wrapMethod(target: object, name: string, wrap: (original: Method) => Method) {
   const original: unknown = Reflect.get(target, name)
   if (typeof original !== 'function' || Object.hasOwn(original, wrappedMark)) {

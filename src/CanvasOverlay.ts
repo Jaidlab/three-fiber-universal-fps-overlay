@@ -26,7 +26,6 @@ sheet.replaceSync(`div {
 }`)
 const setStyle = (element: HTMLElement, property: string, value: string) => element.style.setProperty(property, value, 'important')
 
-/** a label in the upper left corner of a canvas, out of reach for the page’s styles and pointer events */
 export class CanvasOverlay {
   readonly #canvas: HTMLCanvasElement
   readonly #host = document.createElement('div')

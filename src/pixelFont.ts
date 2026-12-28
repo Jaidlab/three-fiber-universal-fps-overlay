@@ -1,4 +1,4 @@
-/** hand-drawn 9 px tall glyphs for the 16 px toolbar icon, where antialiased vector text turns to mush */
+// Antialiased vector text is hard to read on a 16 px toolbar icon.
 const glyphs: Partial<Record<string, Array<string>>> = {
   0: ['.##.', '#..#', '#..#', '#..#', '#..#', '#..#', '#..#', '#..#', '.##.'],
   1: ['..#.', '.##.', '#.#.', '..#.', '..#.', '..#.', '..#.', '..#.', '.###'],
@@ -23,7 +23,7 @@ const glyphs: Partial<Record<string, Array<string>>> = {
 const glyphHeight = 9
 const widthOf = (text: ReadonlyArray<Array<string>>, gap: number) => text.reduce((width, [row]) => width + row.length + gap, -gap)
 
-/** draws text as large as it fits into a square without breaking the pixel grid, and returns false if it can’t */
+/** returns false without drawing if a glyph is missing or the text doesn’t fit */
 export const drawPixelText = (fillRect: (x: number, y: number, width: number, height: number) => void, text: string, size: number) => {
   const letters = Array.from(text, character => glyphs[character] ?? [])
   if (letters.some(rows => !rows.length)) {
