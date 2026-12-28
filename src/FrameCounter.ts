@@ -7,27 +7,48 @@ export interface FrameStats {
   gpuFrameMs?: number
 }
 
-export const sum = (values: ReadonlyArray<number>) => values.reduce((total, value) => total + value, 0)
+interface RenderedFrame {
+  at: number
+  workMs?: number
+}
 
-/** the frames one canvas rendered in the last second and the work the page did for them */
 export class FrameCounter {
-  readonly #frames = new RollingWindow<number>
-  readonly #work = new RollingWindow<number>
+  readonly #frames = new RollingWindow<RenderedFrame>
+  #latest?: RenderedFrame
+  fps(now: number) {
+    return this.#frames.read(now).length
+  }
   recordFrame(at: number) {
-    this.#frames.add(at, at)
+    this.#latest = {at}
+    this.#frames.add(this.#latest)
   }
-  recordWork(at: number, duration: number) {
-    this.#work.add(at, duration)
+  // The total callback time is only known at the start of the next animation frame.
+  recordWork(duration: number) {
+    if (this.#latest) {
+      this.#latest.workMs = duration
+    }
   }
-  stats(now: number): FrameStats {
+  stats(now: number, gpuWorkMs?: number): FrameStats {
     const frames = this.#frames.read(now)
-    const work = this.#work.read(now)
-    const intervals = frames.slice(1).map((at, index) => at - frames[index]).toSorted((a, b) => a - b)
-    const slowInterval = intervals.at(Math.ceil(intervals.length * 0.95) - 1)
+    const intervals: Array<number> = []
+    let totalWorkMs = 0
+    let measuredFrames = 0
+    for (const [index, {at, workMs}] of frames.entries()) {
+      if (index > 0) {
+        intervals.push(at - frames[index - 1].at)
+      }
+      if (workMs === undefined) {
+        continue
+      }
+      totalWorkMs += workMs
+      measuredFrames++
+    }
+    const slowInterval = intervals.toSorted((a, b) => a - b).at(Math.ceil(intervals.length * 0.95) - 1)
     return {
       fps: frames.length,
       fps95: slowInterval ? 1000 / slowInterval : undefined,
-      frameWorkMs: work.length ? sum(work) / work.length : undefined,
+      frameWorkMs: measuredFrames ? totalWorkMs / measuredFrames : undefined,
+      gpuFrameMs: gpuWorkMs !== undefined && frames.length ? gpuWorkMs / frames.length : undefined,
     }
   }
 }

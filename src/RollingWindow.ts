@@ -1,26 +1,23 @@
-/** values of the last moments, forgotten once they are older than the window */
-export class RollingWindow<T> {
-  readonly #duration: number
-  readonly #samples: Array<{
-    at: number
-    value: T
-  }> = []
-  constructor(duration = 1000) {
-    this.#duration = duration
+/** Samples must arrive in time order. Prune on writes too, since a page can submit GPU work without rendering a canvas. */
+export class RollingWindow<T extends {at: number}> {
+  readonly #samples: Array<T> = []
+  add(sample: T) {
+    this.#prune(sample.at)
+    this.#samples.push(sample)
   }
-  add(at: number, value: T) {
-    this.#samples.push({
-      at,
-      value,
-    })
-    this.#prune(at)
-  }
-  read(now: number) {
+  /** live view, not a snapshot */
+  read(now: number): ReadonlyArray<T> {
     this.#prune(now)
-    return this.#samples.map(({value}) => value)
+    return this.#samples
   }
   #prune(now: number) {
-    const outdated = this.#samples.findIndex(({at}) => at >= now - this.#duration)
-    this.#samples.splice(0, outdated === -1 ? this.#samples.length : outdated)
+    const cutoff = now - 1000
+    let expired = 0
+    while (expired < this.#samples.length && this.#samples[expired].at <= cutoff) {
+      expired++
+    }
+    if (expired) {
+      this.#samples.splice(0, expired)
+    }
   }
 }
