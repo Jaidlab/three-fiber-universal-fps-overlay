@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Three Fiber Universal FPS Overlay",
   "description": "Displays actual render FPS of WebGL and WebGPU canvases on arbitrary pages, including React Three Fiber, in the toolbar icon or over the canvas.",
-  "minimum_chrome_version": "140",
+  "minimum_chrome_version": "159",
   "permissions": ["storage"],
   "background": {
     "service_worker": "background.js"
